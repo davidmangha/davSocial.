@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>DavSocial</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body { font-family:sans-serif; margin:0; padding:20px; background:#f0f2f5; }
+    h2 { color:#007bff; }
+    input, button { width:100%; padding:10px; margin-top:10px; border-radius:5px; border:1px solid #ccc; }
+    button { background:#007bff; color:white; border:none; cursor:pointer; }
+    button:hover { background:#0056b3; }
+    #main { max-width:400px; margin:auto; margin-top:40px; }
+    #toggleTheme { position:fixed; top:10px; right:10px; background:none; border:none; font-size:20px; cursor:pointer; }
+    body.dark { background:#121212; color:#e0e0e0; }
+    body.dark input, body.dark button { background:#1f1f1f; color:#fff; border:1px solid #444; }
+  </style>
+</head>
+<body>
+  <button id="toggleTheme" onclick="toggleDarkMode()">🌙</button>
+  <div id="main">
+    <h2>📱 Vérification par SMS</h2>
+    <input type="text" placeholder="Téléphone (+243...)" id="phone">
+    <div id="recaptcha-container"></div>
+    <button onclick="sendVerificationCode()">📤 Recevoir le code</button>
+
+    <h2>🔐 Créer un compte</h2>
+    <input type="text" placeholder="Nom d'utilisateur" id="username">
+    <input type="text" placeholder="Code reçu par SMS" id="smsCode">
+    <input type="password" placeholder="Mot de passe" id="password">
+    <button onclick="confirmCodeAndRegister()">Créer le compte</button>
+
+    <div id="dashboard" style="display:none;">
+      <h2>✅ Bienvenue !</h2>
+      <p id="welcomeMsg"></p>
+      <button onclick="logout()">🚪 Déconnexion</button>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.3.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.3.1/firebase-auth.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.3.1/firebase-firestore.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "TON_API_KEY",
+      authDomain: "TON_DOMAINE.firebaseapp.com",
+      projectId: "TON_PROJECT_ID",
+      storageBucket: "TON_BUCKET.appspot.com",
+      messagingSenderId: "TON_SENDER_ID",
+      appId: "TON_APP_ID"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    let confirmationResult;
+
+    function toggleDarkMode() {
+      const isDark = document.body.classList.toggle("dark");
+      localStorage.setItem("davTheme", isDark ? "dark" : "light");
+    }
+
+    window.onload = () => {
+      if (localStorage.getItem("davTheme") === "dark") {
+        document.body.classList.add("dark");
+      }
+      const user = JSON.parse(localStorage.getItem("davUser"));
+      if (user) showDashboard(user);
+    };
+
+    function sendVerificationCode() {
+      const phone = document.getElementById("phone").value.trim();
+      if (!phone) return alert("Numéro requis.");
+
+      window.recaptchaVerifier = new firebase.auth.RecaptchaVerifier('recaptcha-container', {
+        size: 'invisible'
+      });
+
+      firebase.auth().signInWithPhoneNumber(phone, window.recaptchaVerifier)
+        .then(result => {
+          confirmationResult = result;
+          alert("📲 Code envoyé par SMS !");
+        })
+        .catch(error => alert("Erreur SMS: " + error.message));
+    }
+
+    function confirmCodeAndRegister() {
+      const code = document.getElementById("smsCode").value.trim();
+      const username = document.getElementById("username").value.trim();
+      const password = document.getElementById("password").value;
+      if (!code || !username || !password) return alert("Tous les champs sont requis.");
+
+      confirmationResult.confirm(code).then(result => {
+        const user = result.user;
+        const uid = user.uid;
+        const hashed = CryptoJS.SHA256(password).toString();
+
+        db.collection("users").doc(uid).set({
+          username: username,
+          phone: user.phoneNumber,
+          avatar: "",
+          online: true,
+          createdAt: Date.now()
+        }).then(() => {
+          localStorage.setItem("davUser", JSON.stringify({ username, phone: user.phoneNumber, uid }));
+          alert("✅ Compte créé et vérifié !");
+          showDashboard({ username });
+        });
+      }).catch(error => alert("Code incorrect: " + error.message));
+    }
+
+    function showDashboard(user) {
+      document.getElementById("main").innerHTML = `
+        <h2>✅ Bienvenue ${user.username} !</h2>
+        <p>Votre compte est actif et enregistré sur le serveur.</p>
+        <button onclick="logout()">🚪 Déconnexion</button>
+      `;
+    }
+
+    function logout() {
+      firebase.auth().signOut().then(() => {
+        localStorage.removeItem("davUser");
+        location.reload();
+      });
+    }
+  </script>
+</body>
+</html>
